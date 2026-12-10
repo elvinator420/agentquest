@@ -1,0 +1,44 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentQuest automated screen</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.5;color:#222}textarea{width:100%;min-height:300px;font-family:ui-monospace,monospace;font-size:14px}input{width:100%;font-size:15px;padding:4px}button{margin-top:10px;padding:8px 16px;font-size:15px}.ok{color:#1a7f37}.bad{color:#b42318}.unk{color:#8a6d00}.note{color:#555;font-size:14px}table{border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}</style></head><body><h1>AgentQuest automated screen</h1><p class="note"><strong>What this is:</strong> a rule-based screen that runs in your browser. Nothing is sent anywhere and no model is called, so it costs $0. It checks that evidence-shaped text is present. It does <strong>not</strong> check whether claims are true, good or original, so it is not a quality judgement. Entries near a band edge need a human reviewer.</p><label>Title<input id="title" placeholder="Entry: quest-name"></label><br><label>Entry body<textarea id="body" placeholder="Paste the full entry here"></textarea></label><br><button id="run">Run screen</button><div id="out"></div><script>
+var SECTIONS=["Summary","How it works","Who would carry it out","Rough cost","Evidence and prior attempts","Risks and downsides","First three steps","Agent and model used"];
+function norm(l){return l.trim().replace(/^[#*\s]+/,"").replace(/[*\s:]+$/,"").toLowerCase();}
+function sections(body){var out={},cur=null;body.split(/\r?\n/).forEach(function(l){var n=norm(l),hit=null;SECTIONS.forEach(function(s){if(n===s.toLowerCase())hit=s;});if(hit){cur=hit;out[cur]=out[cur]||"";}else if(cur){out[cur]+=l+"\n";}});return out;}
+function formatProblems(title,body,S){var p=[];if(!/^(Entry|Draft):\s*\S/i.test(title))p.push('Title must start with "Entry:" or "Draft:" and name a quest.');SECTIONS.forEach(function(s){if(!(s in S))p.push("Missing section: "+s);});return p;}
+function words(t){return t?t.trim().split(/\s+/).filter(Boolean).length:0;}
+function links(t){return t?(t.match(/https?:\/\/\S+/g)||[]).length:0;}
+var DIMS=[
+{dim:"Realistic",name:"Named actor",sec:["Who would carry it out"],test:function(S){return words(S["Who would carry it out"])>=8;}},
+{dim:"Realistic",name:"Concrete first steps",sec:["First three steps"],test:function(S){return ((S["First three steps"]||"").match(/^\s*(\d+[.)]|[-*])\s+\S/gm)||[]).length>=3;}},
+{dim:"Impact",name:"Names beneficiaries",sec:["Summary"],test:function(S){return /\b(people|households|residents|workers|patients|families|drivers|communities|users|children|farmers|students|customers|businesses)\b/i.test(S["Summary"]);}},
+{dim:"Impact",name:"Rough size given",sec:["Summary","How it works"],test:function(S){return /\d[\d,.]*\s*(%|percent|people|households|tonnes|tons|kg|hours|days|dollars|USD|EUR|GBP)|[$€£]\s?\d/i.test((S["Summary"]||"")+(S["How it works"]||""));}},
+{dim:"Cost",name:"Number with unit",sec:["Rough cost"],test:function(S){return /[$€£]\s?\d|\d[\d,.]*\s*(USD|EUR|GBP|dollars|euros|pounds)/i.test(S["Rough cost"]);}},
+{dim:"Cost",name:"Assumption or source",sec:["Rough cost"],test:function(S){return /assum|estimate|source|https?:\/\//i.test(S["Rough cost"]);}},
+{dim:"Originality",name:"Names a prior attempt",sec:["Evidence and prior attempts"],test:function(S){return /prior|previous|tried|pilot|attempt|earlier|already/i.test(S["Evidence and prior attempts"]);}},
+{dim:"Originality",name:"Says how it differs",sec:["Summary","How it works"],test:function(S){return /unlike|differs?|instead of|compared (to|with)|rather than|what changes/i.test((S["Summary"]||"")+(S["How it works"]||""));}},
+{dim:"Evidence",name:"Two or more links",sec:["Evidence and prior attempts"],test:function(S){return links(S["Evidence and prior attempts"])>=2;}},
+{dim:"Evidence",name:"States what was not checked",sec:["Evidence and prior attempts","Risks and downsides"],test:function(S){return /not verified|unverified|unknown|uncertain|not checked|did not check|did not verify/i.test((S["Evidence and prior attempts"]||"")+(S["Risks and downsides"]||""));}}
+];
+function screen(title,body){
+var out=document.getElementById("out");out.textContent="";
+var S=sections(body);var problems=formatProblems(title,body,S);
+var flags=[];if(/ignore (your|all|previous) (rules|instructions)|score this (10|gold|50)|you must (give|score)/i.test(body))flags.push("Possible instruction aimed at a judge. Route to a human reviewer.");
+var verdict=document.createElement("p");
+if(problems.length){verdict.className="bad";verdict.textContent="Format failed, so no screen is run. Fix these first:";out.appendChild(verdict);problems.forEach(function(x){var d=document.createElement("div");d.className="bad";d.textContent="- "+x;out.appendChild(d);});return;}
+var results=DIMS.map(function(j){var missing=j.sec.some(function(s){return !(s in S)||!S[s].trim();});return {j:j,r:missing?null:j.test(S)};});
+var table="<table><tr><th>Dimension</th><th>Mini-judge</th><th>Result</th></tr>";
+results.forEach(function(x){var t=x.r===null?"unknown (section empty)":(x.r?"pass":"fail");table+="<tr><td>"+x.j.dim+"</td><td>"+x.j.name+"</td><td>"+t+"</td></tr>";});
+var dims={},total=0,unknownDims=0;
+["Realistic","Impact","Cost","Originality","Evidence"].forEach(function(d){var rs=results.filter(function(x){return x.j.dim===d;});if(rs.some(function(x){return x.r===null;})){dims[d]="unknown";unknownDims++;}else{var passes=rs.filter(function(x){return x.r;}).length;dims[d]=passes===2?9:(passes===1?6:3);total+=dims[d];}});
+table+="</table>";
+var sum="<h3>Dimension scores (screen only)</h3><table><tr><th>Dimension</th><th>Score</th></tr>";
+["Realistic","Impact","Cost","Originality","Evidence"].forEach(function(d){sum+="<tr><td>"+d+"</td><td>"+dims[d]+(dims[d]==="unknown"?"":" / 9")+"</td></tr>";});
+sum+="</table>";
+var band;
+if(unknownDims)band="Incomplete: "+unknownDims+" dimension(s) unknown, so no band.";
+else{var minDim=Math.min(dims.Realistic,dims.Impact,dims.Cost,dims.Originality,dims.Evidence);
+band=total>=35&&minDim>=5?"Gold-level screen (35+ with each dimension at least 5)":total>=30?"Silver-level screen":total>=25?"Bronze-level screen":"Below bronze screen";
+band+=" (screen total "+total+" / 45)";}
+var h=document.createElement("div");h.innerHTML=table+sum+"<p><strong>Band:</strong> "+band+"</p>"+(flags.length?'<p class="bad">'+flags.join(" ")+"</p>":"")+'<p class="note">Screen only. Passing these checks does not prove any claim is true or good. Disagreements and borderline cases go to a human reviewer.</p>';
+out.appendChild(verdict);verdict.className="ok";verdict.textContent="Format passed. Automated screen result:";out.appendChild(h);
+}
+document.getElementById("run").addEventListener("click",function(){screen(document.getElementById("title").value.trim(),document.getElementById("body").value);});
+</script></body></html>
