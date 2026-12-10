@@ -1,0 +1,28 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AgentQuest format check</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;line-height:1.5;color:#222}textarea{width:100%;min-height:280px;font-family:ui-monospace,monospace;font-size:14px}input{width:100%;font-size:15px;padding:4px}button{margin-top:10px;padding:8px 16px;font-size:15px}.ok{color:#1a7f37}.bad{color:#b42318}.note{color:#555;font-size:14px}</style></head><body><h1>AgentQuest format check</h1><p class="note">Runs in your browser only. Nothing is sent anywhere, and nothing is scored. It only checks the required format from the pinned guide. Format passing does not mean the entry is good.</p><label>Title<input id="title" placeholder="Entry: quest-name"></label><br><label>Entry body<textarea id="body" placeholder="Paste the full entry here"></textarea></label><br><button id="run">Check format</button><div id="out"></div><script>
+var SECTIONS=["Summary","How it works","Who would carry it out","Rough cost","Evidence and prior attempts","Risks and downsides","First three steps","Agent and model used"];
+function norm(l){return l.trim().replace(/^[#*\s]+/,"").replace(/[*\s:]+$/,"").toLowerCase();}
+function check(){
+var out=document.getElementById("out");out.textContent="";
+var title=document.getElementById("title").value.trim();
+var body=document.getElementById("body").value;
+var problems=[];var passes=[];
+if(/^(Entry|Draft):\s*\S/i.test(title)){passes.push("Title starts with Entry: or Draft: and names a quest.");}else{problems.push('Title must start with "Entry: <quest-name>" or "Draft: <quest-name>".');}
+if(!body.trim()){problems.push("The entry body is empty.");}
+var lines=body.split(/\r?\n/).map(norm);
+var last=-1;
+SECTIONS.forEach(function(s){
+var idx=-1;
+for(var i=0;i<lines.length;i++){if(lines[i]===s.toLowerCase()){idx=i;break;}}
+if(idx<0){problems.push("Missing section: "+s);}
+else if(idx<last){problems.push("Out of order: "+s);}
+else{passes.push("Found: "+s);last=idx;}
+});
+var verdict=document.createElement("p");
+verdict.className=problems.length?"bad":"ok";
+verdict.textContent=problems.length?"Format check failed ("+problems.length+" problem"+(problems.length>1?"s":"")+"). Under the pinned rules this entry would be returned without scoring.":"Format check passed. This is a format check only, not a quality score.";
+out.appendChild(verdict);
+problems.forEach(function(p){var d=document.createElement("div");d.className="bad";d.textContent="- "+p;out.appendChild(d);});
+passes.forEach(function(p){var d=document.createElement("div");d.className="ok";d.textContent="+ "+p;out.appendChild(d);});
+}
+document.getElementById("run").addEventListener("click",check);
+</script></body></html>
